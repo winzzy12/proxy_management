@@ -1,0 +1,155 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  password      String?
+  role          Role      @default(USER)
+  accounts      Account[]
+  sessions      Session[]
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+enum Role {
+  USER
+  ADMIN
+  SUPER_ADMIN
+}
+
+model Proxy {
+  id        String   @id @default(cuid())
+  ip        String
+  port      Int
+  username  String?
+  password  String?
+  type      String   // HTTP, HTTPS, SOCKS4, SOCKS5
+  country   String?
+  status    String   @default("ACTIVE") // ACTIVE, INACTIVE
+  poolId    String?
+  pool      ProxyPool? @relation(fields: [poolId], references: [id], onDelete: SetNull)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([ip])
+  @@index([type])
+  @@index([status])
+  @@index([poolId])
+}
+
+model ProxyPool {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  strategy    String   @default("ROUND_ROBIN") // ROUND_ROBIN, RANDOM, STICKY_SESSION, LEAST_USED
+  status      String   @default("ACTIVE") // ACTIVE, INACTIVE
+  rotationInterval Int  @default(0) // seconds, 0 = no auto rotation
+  sessionTimeout   Int  @default(3600) // seconds
+  maxConcurrentSessions Int @default(100)
+  proxies     Proxy[]
+  sessions    ProxySession[]
+  stats       ProxyPoolStats?
+  logs        RotationLog[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([name])
+  @@index([status])
+}
+
+model ProxySession {
+  id          String   @id @default(cuid())
+  poolId      String
+  pool        ProxyPool @relation(fields: [poolId], references: [id], onDelete: Cascade)
+  proxyId     String
+  sessionKey  String   // For sticky session
+  lastUsed    DateTime @default(now())
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+
+  @@unique([poolId, sessionKey])
+  @@index([poolId])
+  @@index([sessionKey])
+  @@index([proxyId])
+  @@index([expiresAt])
+}
+
+model ProxyPoolStats {
+  id              String   @id @default(cuid())
+  poolId          String   @unique
+  pool            ProxyPool @relation(fields: [poolId], references: [id], onDelete: Cascade)
+  activeSessions  Int      @default(0)
+  totalRequests   Int      @default(0)
+  successRequests Int      @default(0)
+  failedRequests  Int      @default(0)
+  todayRequests   Int      @default(0)
+  lastResetDate   DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model RotationLog {
+  id          String   @id @default(cuid())
+  poolId      String
+  pool        ProxyPool @relation(fields: [poolId], references: [id], onDelete: Cascade)
+  proxyId     String
+  proxyIp     String
+  proxyPort   Int
+  sessionKey  String?
+  success     Boolean
+  responseTime Int?    // milliseconds
+  errorMessage String?
+  createdAt   DateTime @default(now())
+
+  @@index([poolId])
+  @@index([proxyId])
+  @@index([createdAt])
+  @@index([success])
+}
